@@ -58,8 +58,7 @@ const KIND_STYLE: Record<Kind, { color: number; text: string }> = {
 
 type BigKey = {
   id: SectionId;
-  group: THREE.Group;
-  material: THREE.MeshStandardMaterial;
+  mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   socket: THREE.Vector3;
   home: THREE.Vector3;
   tilt: number;
@@ -76,15 +75,29 @@ const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
 /** Rounded box whose top is pulled in, like a sculpted keycap. */
 function keycapGeometry(w: number, d: number, h: number, inset: number): THREE.BufferGeometry {
   const g = new RoundedBoxGeometry(w, h, d, h > CAP_H ? 4 : 2, Math.min(0.09, h / 3));
-  const pos = g.attributes.position;
+  const { position: pos, normal, uv } = g.attributes;
+  const n = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     const t = (pos.getY(i) + h / 2) / h; // 0 bottom .. 1 top
     const x = pos.getX(i);
     const z = pos.getZ(i);
     pos.setX(i, x - Math.sign(x) * inset * t);
     pos.setZ(i, z - Math.sign(z) * inset * t);
+    // Transform the original smooth normals with the taper. Recomputing
+    // normals on this non-indexed mesh would facet the rounded edges.
+    n.fromBufferAttribute(normal, i);
+    n.y += (Math.abs(n.x) + Math.abs(n.z)) * inset / h;
+    n.normalize();
+    normal.setXYZ(i, n.x, n.y, n.z);
   }
-  g.computeVertexNormals();
+  // Only the two flat top triangles carry the legend. The bevel and walls
+  // sample a blank corner of the very same texture, with identical lighting.
+  for (let i = 0; i < pos.count; i += 3) {
+    const top = normal.getY(i) === 1 && normal.getY(i + 1) === 1 && normal.getY(i + 2) === 1;
+    for (let j = i; j < i + 3; j++) {
+      uv.setXY(j, top && pos.getX(j) > 0 ? 1 : 0, top && pos.getZ(j) < 0 ? 1 : 0);
+    }
+  }
   return g;
 }
 
@@ -191,9 +204,8 @@ export function createKeyboard(canvas: HTMLCanvasElement, context: WebGL2Renderi
   // Keys
   const bigLetters = new Map<string, SectionId>(sections.map((s) => [s.key, s.id]));
   const sockets = new Map<SectionId, { position: THREE.Vector3; tilt: number }>();
-  const caps: Record<Kind, THREE.BufferGeometry[]> = { alpha: [], mod: [], accent: [] };
-  const faces: THREE.BufferGeometry[] = [];
-  // All fixed legends share a single texture and draw call.
+  const caps: THREE.BufferGeometry[] = [];
+  // All fixed keys, including the blank spacebar, share one texture and draw call.
   const atlas = document.createElement("canvas");
   atlas.width = 15 * 96;
   atlas.height = rows * 96;
@@ -231,9 +243,7 @@ export function createKeyboard(canvas: HTMLCanvasElement, context: WebGL2Renderi
       }
       const kind = def.kind ?? "alpha";
       const tilt = ROW_TILT[r];
-      caps[kind].push(capGeo(def.w).clone().rotateX(tilt).translate(cx, capTop, z));
       const text = def.legend ?? def.label;
-      if (!text) return;
       const left = (cx + 7.5 - def.w / 2) * 96;
       const top = r * 96;
       ink.fillStyle = hex(KIND_STYLE[kind].color);
@@ -243,49 +253,34 @@ export function createKeyboard(canvas: HTMLCanvasElement, context: WebGL2Renderi
       ink.font = single ? "600 42px system-ui" : "600 24px system-ui";
       ink.fillText(single ? text : text.toLowerCase(), left + 12, top + (single ? 45 : 78), def.w * 96 - 24);
 
-      const face = new THREE.PlaneGeometry(def.w * U - 0.36, U - 0.36);
-      const uv = face.attributes.uv;
+      const cap = capGeo(def.w).clone();
+      const uv = cap.attributes.uv;
+      // Leave a gutter so minification never samples the adjacent key.
       for (let j = 0; j < uv.count; j++) {
-        uv.setXY(j, (left + 3 + uv.getX(j) * (def.w * 96 - 6)) / atlas.width,
-          1 - (top + 3 + (1 - uv.getY(j)) * 90) / atlas.height);
+        uv.setXY(j, (left + 6 + uv.getX(j) * (def.w * 96 - 12)) / atlas.width,
+          1 - (top + 6 + (1 - uv.getY(j)) * 84) / atlas.height);
       }
-      face.rotateX(-Math.PI / 2).translate(0, CAP_H / 2 + 0.002, 0);
-      faces.push(face.rotateX(tilt).translate(cx, capTop, z));
+      caps.push(cap.rotateX(tilt).translate(cx, capTop, z));
     });
   });
-  for (const kind of Object.keys(caps) as Kind[]) {
-    keyboard.add(new THREE.Mesh(mergeGeometries(caps[kind]),
-      new THREE.MeshStandardMaterial({ color: KIND_STYLE[kind].color, roughness: 0.55 })));
-  }
   const map = new THREE.CanvasTexture(atlas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
-  keyboard.add(new THREE.Mesh(mergeGeometries(faces), new THREE.MeshStandardMaterial({ map, roughness: 0.55 })));
+  keyboard.add(new THREE.Mesh(mergeGeometries(caps), new THREE.MeshStandardMaterial({ map, roughness: 0.55 })));
 
   // Big section keys: the same sculpted cap, scaled up when airborne
   const bigGeo = keycapGeometry(1.8, 1.8, 0.95, 0.2);
-  const bigFace = new THREE.PlaneGeometry(1.3, 1.3);
   const bigKeys: BigKey[] = sections.map((s) => {
-    const accent = s.id === "contact";
-    const color = accent ? COLORS.accent : COLORS.alpha;
-    const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.78, emissive: COLORS.accent, emissiveIntensity: 0 });
-    const group = new THREE.Group();
-    const body = new THREE.Mesh(bigGeo, mat);
-    const face = new THREE.Mesh(
-      bigFace,
-      new THREE.MeshStandardMaterial({
-        map: legendTexture(s.key, s.label, hex(color), accent ? COLORS.accentText : COLORS.alphaText),
-        roughness: 0.78,
-      }),
-    );
-    face.rotation.x = -Math.PI / 2;
-    face.position.y = 0.477;
-    group.add(body, face);
-    body.userData.id = face.userData.id = s.id;
+    const style = s.id === "contact" ? KIND_STYLE.accent : KIND_STYLE.alpha;
+    const mesh = new THREE.Mesh(bigGeo, new THREE.MeshStandardMaterial({
+      map: legendTexture(s.key, s.label, hex(style.color), style.text),
+      roughness: 0.78,
+    }));
+    mesh.userData.id = s.id;
     const { position: socket, tilt } = sockets.get(s.id)!;
-    keyboard.add(group);
+    keyboard.add(mesh);
     return {
-      id: s.id, group, material: mat, socket, tilt, home: new THREE.Vector3(),
+      id: s.id, mesh, socket, tilt, home: new THREE.Vector3(),
       lift: 0, focus: 0, liftTarget: 0, focusTarget: 0, hover: 0,
     };
   });
@@ -422,16 +417,18 @@ export function createKeyboard(canvas: HTMLCanvasElement, context: WebGL2Renderi
       }
       position.y += arc * 1.25 + k.hover * 0.15;
       position.z += arc * (i - 2) * 0.42;
-      k.group.position.copy(position);
+      k.mesh.position.copy(position);
       const scale = 0.5 * seated + homeScale * lift + focusScale * focus;
-      k.group.visible = scale > 0.01;
-      k.group.scale.setScalar(scale * (1 + k.hover * 0.065));
-      k.group.rotation.set(
+      k.mesh.visible = scale > 0.01;
+      k.mesh.scale.setScalar(scale * (1 + k.hover * 0.065));
+      k.mesh.rotation.set(
         k.tilt * seated + (faceAngle - tilt.y * 0.055) * lift + 0.58 * focus + arc * 0.14,
         ((2 - i) * 0.04 + tilt.x * 0.09) * lift,
         (2 - i) * 0.018 * lift + arc * 0.09,
       );
-      k.material.emissiveIntensity = k.hover * 0.24 + k.focus * 0.08;
+      // Tint the whole cap without washing out the printed text.
+      const highlight = k.hover * 0.32 + k.focus * 0.12;
+      k.mesh.material.color.setRGB(1 - highlight, 1 + highlight * 0.6, 1 + highlight * 0.45);
     });
     renderer.render(scene, camera);
     if (intro || settling) requestFrame();
@@ -440,7 +437,7 @@ export function createKeyboard(canvas: HTMLCanvasElement, context: WebGL2Renderi
 
   const raycaster = new THREE.Raycaster();
   const hitPoint = new THREE.Vector2();
-  const targets = bigKeys.map((k) => k.group);
+  const targets = bigKeys.map((k) => k.mesh);
   function pick(x: number, y: number) {
     hitPoint.set(2 * x / width - 1, 1 - 2 * y / height);
     raycaster.setFromCamera(hitPoint, camera);
