@@ -1,11 +1,14 @@
 [phases.setup]
+# Nixpacks 1.41's default archive provides Node 22.14.0. This revision
+# provides 22.24.0 for both the Astro build and the Express server.
+nixpkgsArchive = "5d67bbb77f884d1241d78cc7037efa20762c5294"
 nixPkgs = ["nodejs_22", "npm-10_x"]
 
-[build]
-cmds = ["npm run build"]
+[phases.build]
+cmds = ["node --version", "npm run build"]
 
 [start]
 cmd = "node server.js"
 
-[env]
+[variables]
 NODE_ENV = "production"
