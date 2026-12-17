@@ -1,5 +1,6 @@
 ---
 import Base from "../layouts/Base.astro";
+import BrandMark from "../components/BrandMark.astro";
 import Panel from "../components/Panel.astro";
 import { site, highlights, experience, projects, skills, sections } from "../data/site";
 ---
@@ -8,7 +9,7 @@ import { site, highlights, experience, projects, skills, sections } from "../dat
   <canvas id="scene" aria-hidden="true"></canvas>
 
   <header class="hud-top">
-    <a href="/" class="mark" aria-label="Home">SG</a>
+    <BrandMark />
     <div>
       <h1 class="hud-name">{site.name}</h1>
       <p class="hud-role">{site.role} <span>{site.location}</span></p>

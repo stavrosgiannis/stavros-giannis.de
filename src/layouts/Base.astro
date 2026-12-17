@@ -1,5 +1,6 @@
 ---
 import "../styles/global.css";
+import BrandMark from "../components/BrandMark.astro";
 import { site } from "../data/site";
 
 interface Props {
@@ -24,7 +25,9 @@ const year = new Date().getFullYear();
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" sizes="any" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
     <link rel="sitemap" href="/sitemap-index.xml" />
     <meta name="color-scheme" content={immersive ? "dark" : "light dark"} />
     {immersive && <meta name="theme-color" content="#07090d" />}
@@ -47,7 +50,7 @@ const year = new Date().getFullYear();
   <body class={immersive ? "immersive" : undefined}>
     {immersive ? <slot /> : <>
     <header class="wrap top">
-      <a href="/" class="mark" aria-label="Home">SG</a>
+      <BrandMark />
       <nav aria-label="Main">
         <a href="/#work">Work</a>
         <a href="/#experience">Experience</a>
