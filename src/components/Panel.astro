@@ -1,0 +1,21 @@
+---
+import type { SectionId } from "../data/site";
+
+interface Props {
+  id: SectionId;
+  title: string;
+}
+
+const { id, title } = Astro.props;
+---
+
+<section id={id} class:list={["panel", { contact: id === "contact" }]} aria-labelledby={`${id}-h`}>
+  <header class="panel-head">
+    <h2 id={`${id}-h`} tabindex="-1">{title}</h2>
+    <button class="panel-close" type="button" aria-label="Close">
+      <span class="hint-fine">Esc</span>
+      <span class="hint-touch" aria-hidden="true">×</span>
+    </button>
+  </header>
+  <slot />
+</section>

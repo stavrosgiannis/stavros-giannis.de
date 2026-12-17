@@ -1,109 +1,132 @@
-// Homepage controller. Without WebGL (or with reduced motion) the sections
-// stay a normal scrolling page; otherwise the 3D keyboard drives them.
 import { sections, type SectionId } from "../data/site";
 import type { KeyboardScene } from "./keyboard3d";
 
-const ids = sections.map((s) => s.id) as SectionId[];
-const isSection = (v: string): v is SectionId => (ids as string[]).includes(v);
-
-function hasWebGL(): boolean {
-  try {
-    const c = document.createElement("canvas");
-    return !!(c.getContext("webgl2") || c.getContext("webgl"));
-  } catch {
-    return false;
-  }
+function hashSection() {
+  return sections.find(({ id }) => location.hash === `#${id}`)?.id ?? null;
 }
 
-export function setupHome(): void {
+export async function setupHome(): Promise<void> {
   const root = document.documentElement;
-  const canvas = document.getElementById("scene") as HTMLCanvasElement | null;
-  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (!canvas || reduceMotion || !hasWebGL()) return;
+  const canvas = document.querySelector<HTMLCanvasElement>("#scene");
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  if (!canvas || motion.matches) return;
 
-  root.classList.add("is-3d");
+  // Use the actual canvas for detection. A WebGL1-only browser stays in list view.
+  const context = canvas.getContext("webgl2", { alpha: true, antialias: true });
+  if (!context) return;
 
-  const panels = new Map(ids.map((id) => [id, document.getElementById(id) as HTMLElement]));
-  let scene: KeyboardScene | null = null;
+  const toggle = document.querySelector<HTMLButtonElement>(".view-toggle")!;
+  const links = document.querySelectorAll<HTMLAnchorElement>(".keynav a");
+  const panels = new Map(sections.map(({ id }) => [id, document.getElementById(id)!]));
+  let scene: KeyboardScene | undefined;
   let current: SectionId | null = null;
   let returnFocus: HTMLElement | null = null;
-  let openedAt = 0;
-  const navLinks = document.querySelectorAll<HTMLAnchorElement>(".keynav a");
-  const markNav = () =>
-    navLinks.forEach((a) => a.setAttribute("aria-current", String(a.dataset.section === current)));
+  let immersive = true;
 
-  function open(id: SectionId): void {
+  function show(id: SectionId | null, focus = true) {
     if (current === id) return;
     if (!current) returnFocus = document.activeElement as HTMLElement | null;
-    if (current) panels.get(current)?.classList.remove("open");
-    current = id;
-    openedAt = performance.now();
-    const panel = panels.get(id)!;
-    panel.classList.add("open");
-    panel.scrollTop = 0;
-    root.classList.add("panel-open");
-    history.replaceState(null, "", `#${id}`);
-    scene?.select(id);
-    markNav();
-    panel.querySelector<HTMLElement>("[tabindex='-1']")?.focus({ preventScroll: true });
-  }
-
-  function close(): void {
-    if (!current) return;
-    panels.get(current)?.classList.remove("open");
-    current = null;
-    root.classList.remove("panel-open");
-    history.replaceState(null, "", location.pathname);
-    scene?.select(null);
-    markNav();
-    returnFocus?.focus({ preventScroll: true });
-  }
-
-  navLinks.forEach((a) => {
-    a.addEventListener("click", (e) => {
-      e.preventDefault();
-      const id = a.dataset.section ?? "";
-      if (isSection(id)) (current === id ? close() : open(id));
-    });
-  });
-
-  document.querySelectorAll(".panel-close").forEach((b) => b.addEventListener("click", close));
-
-  window.addEventListener("keydown", (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === "Escape") return close();
-    const hit = sections.find((s) => s.key.toLowerCase() === e.key.toLowerCase());
-    if (hit) {
-      scene?.press(hit.id);
-      open(hit.id);
+    if (current) {
+      const previous = panels.get(current)!;
+      previous.classList.remove("open");
+      previous.inert = true;
     }
-  });
-
-  window.addEventListener("hashchange", () => {
-    const id = location.hash.slice(1);
-    if (isSection(id)) open(id);
-  });
-
-  const initial = location.hash.slice(1);
-  if (isSection(initial)) open(initial);
-
-  import("./keyboard3d")
-    .then(({ createKeyboard }) => {
-      scene = createKeyboard(canvas, {
-        onSelect: (id) => {
-          // A tap can be reported twice on some phones; don't let the echo
-          // close the panel it just opened.
-          if (performance.now() - openedAt < 500) return id && id !== current ? open(id) : undefined;
-          if (id === null || current === id) close();
-          else open(id);
-        },
-      });
-      if (current) scene.select(current);
-      root.classList.add("scene-ready");
-    })
-    .catch(() => {
-      // Fall back to the flat page if the scene fails to load.
-      close();
-      root.classList.remove("is-3d", "panel-open");
+    current = id;
+    root.classList.toggle("panel-open", !!id);
+    scene?.select(id);
+    links.forEach((link) => {
+      if (link.dataset.section === id) link.setAttribute("aria-current", "location");
+      else link.removeAttribute("aria-current");
     });
+
+    if (id) {
+      const panel = panels.get(id)!;
+      panel.inert = false;
+      panel.classList.add("open");
+      panel.scrollTop = 0;
+      if (focus) panel.querySelector("h2")?.focus({ preventScroll: true });
+    } else if (focus) {
+      returnFocus?.focus({ preventScroll: true });
+    }
+  }
+
+  function navigate(id: SectionId | null) {
+    if (!immersive || id === current) return;
+    const url = new URL(location.href);
+    url.hash = id ?? "";
+    // One history entry for the entire panel visit, even when switching keys.
+    if (!current) history.pushState(null, "", url);
+    else history.replaceState(null, "", url);
+    show(id);
+  }
+
+  function setView(enabled: boolean) {
+    immersive = enabled;
+    show(null, false);
+    root.classList.toggle("is-3d", enabled);
+    panels.forEach((panel) => { panel.inert = enabled; });
+    scene?.setActive(enabled);
+    const id = hashSection();
+    if (enabled) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+      show(id, false);
+    } else if (id) {
+      panels.get(id)!.scrollIntoView({ behavior: "instant" });
+    }
+    toggle.querySelector("span")!.textContent = enabled ? "List view" : "3D view";
+    toggle.hidden = motion.matches || !scene;
+    links.forEach((link, index) => {
+      if (enabled) link.setAttribute("aria-keyshortcuts", sections[index].key);
+      else link.removeAttribute("aria-keyshortcuts");
+    });
+  }
+
+  const events = new AbortController();
+  const { signal } = events;
+  function fallback() {
+    events.abort();
+    scene = undefined;
+    setView(false);
+    root.classList.remove("scene-ready");
+  }
+
+  links.forEach((link, index) => {
+    link.addEventListener("click", (event) => {
+      if (!immersive || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      const id = sections[index].id;
+      navigate(id === current ? null : id);
+    }, { signal });
+  });
+  document.querySelectorAll(".panel-close").forEach((button) =>
+    button.addEventListener("click", () => navigate(null), { signal })
+  );
+  window.addEventListener("keydown", (event) => {
+    if (!immersive || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "Escape") return navigate(null);
+    const hit = sections.find(({ key }) => key.toLowerCase() === event.key.toLowerCase());
+    if (hit) navigate(hit.id);
+  }, { signal });
+  window.addEventListener("hashchange", () => {
+    if (immersive) show(hashSection());
+  }, { signal });
+  toggle.addEventListener("click", () => setView(!immersive), { signal });
+  motion.addEventListener("change", () => setView(false), { signal });
+  canvas.addEventListener("webglcontextlost", fallback, { signal });
+
+  setView(true);
+  try {
+    const { createKeyboard } = await import("./keyboard3d");
+    if (signal.aborted) return;
+    scene = createKeyboard(canvas, context, {
+      signal,
+      onSelect: (id) => navigate(id === current ? null : id),
+    });
+    scene.select(current);
+    scene.setActive(immersive);
+    toggle.hidden = motion.matches;
+    root.classList.add("scene-ready");
+  } catch {
+    fallback();
+  }
 }

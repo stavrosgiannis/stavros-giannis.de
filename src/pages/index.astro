@@ -1,5 +1,6 @@
 ---
 import Base from "../layouts/Base.astro";
+import Panel from "../components/Panel.astro";
 import { site, highlights, experience, projects, skills, sections } from "../data/site";
 ---
 
@@ -9,29 +10,34 @@ import { site, highlights, experience, projects, skills, sections } from "../dat
   <header class="hud-top">
     <a href="/" class="mark" aria-label="Home">SG</a>
     <div>
-      <p class="hud-name">{site.name}</p>
-      <p class="hud-role">{site.role} · {site.location}</p>
+      <h1 class="hud-name">{site.name}</h1>
+      <p class="hud-role">{site.role} <span>{site.location}</span></p>
     </div>
   </header>
 
-  <p class="hud-hint" aria-hidden="true">
-    <span class="hint-fine">Click a key, or press {sections.map((s) => <kbd>{s.key}</kbd>)}</span>
+  <button class="view-toggle" type="button" hidden>
+    <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6">
+      <path d="M2 5h2m3 0h11M2 10h2m3 0h11M2 15h2m3 0h11" />
+    </svg>
+    <span>List view</span>
+  </button>
+
+  <p class="hud-hint">
+    <span class="hint-fine">Click a floating key or use the keyboard shortcuts</span>
     <span class="hint-touch">Tap a floating key</span>
   </p>
 
   <nav class="keynav" aria-label="Sections">
     {sections.map((s) => (
-      <a href={`#${s.id}`} data-section={s.id}>
+      <a href={`#${s.id}`} data-section={s.id} aria-controls={s.id}>
         <kbd>{s.key}</kbd><span>{s.label}</span>
       </a>
     ))}
   </nav>
 
-  <div class="panels">
-    <section id="about" class="panel" aria-labelledby="about-h">
-      <button class="panel-close" type="button" aria-label="Close">Esc</button>
+  <main class="panels">
+    <Panel id="about" title="About me">
       <p class="eyebrow">{site.role} · {site.location}</p>
-      <h1 id="about-h" tabindex="-1">{site.name}</h1>
       <p class="lead">{site.intro}</p>
       <div class="stats">
         {highlights.map((h) => (
@@ -41,11 +47,9 @@ import { site, highlights, experience, projects, skills, sections } from "../dat
           </div>
         ))}
       </div>
-    </section>
+    </Panel>
 
-    <section id="experience" class="panel" aria-labelledby="experience-h">
-      <button class="panel-close" type="button" aria-label="Close">Esc</button>
-      <h2 id="experience-h" tabindex="-1">Experience</h2>
+    <Panel id="experience" title="Experience">
       {experience.map((job) => (
         <article class="job">
           <h3>{job.role} <span class="muted">· {job.company}</span></h3>
@@ -54,11 +58,9 @@ import { site, highlights, experience, projects, skills, sections } from "../dat
           <ul>{job.points.map((p) => <li>{p}</li>)}</ul>
         </article>
       ))}
-    </section>
+    </Panel>
 
-    <section id="work" class="panel" aria-labelledby="work-h">
-      <button class="panel-close" type="button" aria-label="Close">Esc</button>
-      <h2 id="work-h" tabindex="-1">Selected work</h2>
+    <Panel id="work" title="Selected work">
       {projects.map((p) => (
         <article class="card">
           <h3>{p.href ? <a href={p.href}>{p.title}</a> : p.title}</h3>
@@ -66,11 +68,9 @@ import { site, highlights, experience, projects, skills, sections } from "../dat
           <p class="tags">{p.tags.map((t) => <span>{t}</span>)}</p>
         </article>
       ))}
-    </section>
+    </Panel>
 
-    <section id="stack" class="panel" aria-labelledby="stack-h">
-      <button class="panel-close" type="button" aria-label="Close">Esc</button>
-      <h2 id="stack-h" tabindex="-1">Stack</h2>
+    <Panel id="stack" title="Stack">
       <dl class="skills">
         {skills.map((s) => (
           <div>
@@ -79,12 +79,9 @@ import { site, highlights, experience, projects, skills, sections } from "../dat
           </div>
         ))}
       </dl>
-    </section>
+    </Panel>
 
-    <section id="contact" class="panel contact" aria-labelledby="contact-h">
-      <button class="panel-close" type="button" aria-label="Close">Esc</button>
-      <p class="eyebrow">Contact</p>
-      <h2 id="contact-h" class="contact-title" tabindex="-1">Let's talk.</h2>
+    <Panel id="contact" title="Let's talk.">
       <p class="muted">Email is the fastest way to reach me. My full CV is available on request.</p>
 
       <div class="mailcard">
@@ -117,8 +114,8 @@ import { site, highlights, experience, projects, skills, sections } from "../dat
         <span>{site.location}</span>
         <a href="/privacy">Privacy</a>
       </p>
-    </section>
-  </div>
+    </Panel>
+  </main>
 
   <footer class="hud-foot">
     <a href="/privacy">Privacy</a>

@@ -4,7 +4,8 @@ Personal site of Stavros Giannis, built with [Astro](https://astro.build) as a f
 
 - `src/data/site.ts`: all content (intro, highlights, experience, projects, skills). Edit this to update the site.
 - `src/pages/`: the homepage, privacy page and 404.
-- `src/scripts/keyboard3d.ts`: the three.js keyboard scene on the homepage; `src/scripts/home.ts` wires keys to the section panels. Without WebGL or with reduced motion the homepage falls back to a plain scrolling page.
+- `src/scripts/keyboard3d.ts` renders the Three.js keyboard on demand. The scene stops rendering after the keys settle.
+- `src/scripts/home.ts` connects the keys to the section panels. Use A, E, W, S or C to open a section and Escape to close it. List view switches to a scrolling page. Browsers without WebGL2 and visitors who prefer reduced motion get the scrolling page without downloading Three.js.
 - `src/styles/global.css`: styles; light and dark mode follow the system setting.
 
 ```sh
